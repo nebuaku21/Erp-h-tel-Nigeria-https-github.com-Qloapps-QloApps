@@ -1658,7 +1658,7 @@
 			}
 		});
 
-        // click on back button on created facilities while additional facilities edit
+        // click on back button on created additional service edit
         $(document).on('click', '#back_to_service_btn', function() {
             $('#room_type_services_desc').show();
             $('#add_new_room_services_block').hide();

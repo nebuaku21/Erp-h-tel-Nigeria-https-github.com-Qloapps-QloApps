@@ -992,8 +992,8 @@ $(document).ready(function() {
 
 
 
-    // click on back button on created facilities while additional facilities edit
-    $(document).on('click', '#back_to_service_btn', function() {
+    // click on back button on created additional service edit
+    $(document).on('click', '#back_to_service_btn', function() {       
         $('.room_ordered_services').show();
         $('#btn_new_existing_room_service').show();
         $('#btn_new_room_service').show();

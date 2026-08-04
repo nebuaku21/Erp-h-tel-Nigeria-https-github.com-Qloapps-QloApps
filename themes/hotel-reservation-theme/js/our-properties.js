@@ -34,7 +34,7 @@ function initMap() {
     hotelLocationArray = JSON.parse(hotelLocationArray);
 
     // Display a map on the page
-    map = new google.maps.Map(document.getElementById("map"), {mapId: PS_MAP_ID});
+    map = new google.maps.Map(document.getElementById("map"), {});
     google.maps.event.trigger(map, 'resize');
 
     map.setTilt(45);
@@ -47,16 +47,15 @@ function initMap() {
     $.each(hotelLocationArray, function(i, location) {
         var position = new google.maps.LatLng(location.latitude, location.longitude);
         bounds.extend(position);
-        let icon = document.createElement('img');
-        icon.src = PS_STORES_ICON;
-        icon.style.width = '24px';
-        icon.style.height = '24px';
 
-        marker = new google.maps.marker.AdvancedMarkerElement({
+        marker = new google.maps.Marker({
             map: map,
             position: position,
             title: location.hotel_name,
-            content: icon,
+            icon: {
+                url: PS_STORES_ICON,
+                scaledSize: new google.maps.Size(24, 24),
+            },
         });
 
         // Allow each marker to have an info window

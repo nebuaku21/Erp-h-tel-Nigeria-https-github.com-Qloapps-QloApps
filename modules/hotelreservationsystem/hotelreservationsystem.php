@@ -288,7 +288,6 @@ class HotelReservationSystem extends Module
         if (Tools::getValue('controller') == 'category') {
             if (($apiKey = Configuration::get('PS_API_KEY'))
                 && Configuration::get('WK_GOOGLE_ACTIVE_MAP')
-                && ($PS_MAP_ID = Configuration::get('PS_MAP_ID'))
             ) {
                 $idCategory = Tools::getValue('id_category');
                 $idHotel = HotelBranchInformation::getHotelIdByIdCategory($idCategory);
@@ -303,7 +302,6 @@ class HotelReservationSystem extends Module
                             'longitude' => $objHotel->longitude,
                             'map_input_text' => $objHotel->map_input_text,
                         ),
-                        'PS_MAP_ID' => $PS_MAP_ID,
                         'hotel_name' => $objHotel->hotel_name,
                         'PS_STORES_ICON' => $this->context->link->getMediaLink(_PS_IMG_.Configuration::get('PS_STORES_ICON')),
                     ));

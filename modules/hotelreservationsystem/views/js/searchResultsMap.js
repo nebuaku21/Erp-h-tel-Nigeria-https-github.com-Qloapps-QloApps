@@ -31,19 +31,16 @@ function initMap() {
         center: hotelLocation,
         disableDefaultUI: true,
         fullscreenControl: true,
-        mapId: PS_MAP_ID
     });
 
-    let icon = document.createElement('img');
-    icon.src = PS_STORES_ICON;
-    icon.style.width = '24px';
-    icon.style.height = '24px';
-
-    const marker = new google.maps.marker.AdvancedMarkerElement({
+    const marker = new google.maps.Marker({
         map: map,
         position: hotelLocation,
         title: location.hotel_name,
-        content: icon,
+        icon: {
+            url: PS_STORES_ICON,
+            scaledSize: new google.maps.Size(24, 24),
+        },
     });
 
     marker.query = location.query || null;

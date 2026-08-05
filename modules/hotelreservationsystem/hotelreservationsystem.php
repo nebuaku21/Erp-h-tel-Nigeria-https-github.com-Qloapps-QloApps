@@ -286,7 +286,7 @@ class HotelReservationSystem extends Module
     public function hookDisplayLeftColumn()
     {
         if (Tools::getValue('controller') == 'category') {
-            if (($apiKey = Configuration::get('PS_API_KEY'))
+            if (($apiKey = Configuration::get('QLO_MAP_API_KEY'))
                 && Configuration::get('WK_GOOGLE_ACTIVE_MAP')
             ) {
                 $idCategory = Tools::getValue('id_category');

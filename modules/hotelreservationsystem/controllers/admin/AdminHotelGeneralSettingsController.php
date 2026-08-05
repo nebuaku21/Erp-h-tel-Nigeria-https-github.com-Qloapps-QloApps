@@ -395,9 +395,9 @@ class AdminHotelGeneralSettingsController extends ModuleAdminController
             'googleMap' => array(
                 'title' => $this->l('Google Maps Settings'),
                 'fields' => array(
-                    'PS_API_KEY' => array(
+                    'QLO_MAP_API_KEY' => array(
                         'title' => $this->l('Google Maps API Key'),
-                        'hint' => $this->l('Unique API key for Google Maps.'),
+                        'hint' => $this->l('Unique API key for Google Maps. This key is verified with Google when you save.'),
                         'type' => 'text',
                         'desc' => $this->l('Google Maps API Key is required to display Google Maps.')
                     ),
@@ -611,11 +611,6 @@ class AdminHotelGeneralSettingsController extends ModuleAdminController
                 $this->errors[] = $this->l('Minimum partial payment percentage should be more than 0.');
             } elseif (Tools::getValue('WK_ADVANCED_PAYMENT_GLOBAL_MIN_AMOUNT') > 100) {
                 $this->errors[] = $this->l('Minimum partial payment percentage should not be more than 100.');
-            }
-            if (Tools::getValue('WK_GOOGLE_ACTIVE_MAP')) {
-                if (!Tools::getValue('PS_API_KEY')) {
-                    $this->errors[] = $this->l('Please enter Google API key.');
-                }
             }
             if (!trim(Tools::getValue('PS_SHOP_NAME'))) {
                 $this->errors[] = $this->l('Website name field is required');

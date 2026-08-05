@@ -237,14 +237,14 @@ class ContactControllerCore extends FrontController
         $this->addJS(_PS_JS_DIR_.'validate.js');
 
         // GOOGLE MAP
-        if (($PS_API_KEY = Configuration::get('PS_API_KEY')) && Configuration::get('WK_GOOGLE_ACTIVE_MAP')) {
+        if (($QLO_MAP_API_KEY = Configuration::get('QLO_MAP_API_KEY')) && Configuration::get('WK_GOOGLE_ACTIVE_MAP')) {
             Media::addJsDef(
                 array(
                     'PS_STORES_ICON' => $this->context->link->getMediaLink(_PS_IMG_.Configuration::get('PS_STORES_ICON')),
                 )
             );
             $this->addJS(
-                'https://maps.googleapis.com/maps/api/js?key='.$PS_API_KEY.
+                'https://maps.googleapis.com/maps/api/js?key='.$QLO_MAP_API_KEY.
                 '&libraries=places,marker&loading=async&callback=initMap&language='.$this->context->language->iso_code.'&region='.$this->context->country->iso_code
             );
         }
@@ -349,7 +349,7 @@ class ContactControllerCore extends FrontController
         );
 
         //By webkul to send hotels Map Informations for google Map.
-        if ($displayHotelMap && Configuration::get('PS_API_KEY') && Configuration::get('WK_GOOGLE_ACTIVE_MAP')) {
+        if ($displayHotelMap && Configuration::get('QLO_MAP_API_KEY') && Configuration::get('WK_GOOGLE_ACTIVE_MAP')) {
             if ($hotelLocationArray = $objHotelInfo->getMapFormatHotelsInfo(Configuration::get('WK_MAP_HOTEL_ACTIVE_ONLY'))) {
                 $this->context->smarty->assign('hotelLocationArray', str_replace(array('\n', '\r'), '', json_encode($hotelLocationArray)));
             }

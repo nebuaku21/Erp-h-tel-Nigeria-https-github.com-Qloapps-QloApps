@@ -231,7 +231,7 @@ class AdminAddHotelController extends ModuleAdminController
         }
 
         $smartyVars['state_var'] = $stateOptions;
-        $smartyVars['enabledDisplayMap'] = Configuration::get('PS_API_KEY') && Configuration::get('WK_GOOGLE_ACTIVE_MAP');
+        $smartyVars['enabledDisplayMap'] = Configuration::get('QLO_MAP_API_KEY') && Configuration::get('WK_GOOGLE_ACTIVE_MAP');
         $smartyVars['ps_img_dir'] = _PS_IMG_.'l/';
         $smartyVars['PS_MAX_CHECKOUT_OFFSET'] = (int) Configuration::get('PS_MAX_CHECKOUT_OFFSET');
         $smartyVars['PS_MIN_BOOKING_OFFSET'] = (int) Configuration::get('PS_MIN_BOOKING_OFFSET');
@@ -1008,9 +1008,9 @@ class AdminAddHotelController extends ModuleAdminController
         // GOOGLE MAP
         $language = $this->context->language;
         $country = $this->context->country;
-        if ($PS_API_KEY = Configuration::get('PS_API_KEY')) {
+        if ($QLO_MAP_API_KEY = Configuration::get('QLO_MAP_API_KEY')) {
             $this->addJS(
-                'https://maps.googleapis.com/maps/api/js?key='.$PS_API_KEY.'&libraries=places,marker&loading=async&language='.
+                'https://maps.googleapis.com/maps/api/js?key='.$QLO_MAP_API_KEY.'&libraries=places,marker&loading=async&language='.
                 $language->iso_code.'&region='.$country->iso_code.'&callback=initGoogleMaps'
             );
         }

@@ -66,7 +66,7 @@ class ProductControllerCore extends FrontController
             $this->addJqueryPlugin('jqzoom');
         }
 
-        if ($PS_API_KEY = Configuration::get('PS_API_KEY')) {
+        if ($QLO_MAP_API_KEY = Configuration::get('QLO_MAP_API_KEY')) {
             $objHotelRoomType = new HotelRoomType();
             if ($roomTypeInfo = $objHotelRoomType->getRoomTypeInfoByIdProduct($this->product->id)) {
                 $objHotelBranchInformation = new HotelBranchInformation($roomTypeInfo['id_hotel']);
@@ -82,7 +82,7 @@ class ProductControllerCore extends FrontController
                     ));
 
                     $this->addJS(
-                        'https://maps.googleapis.com/maps/api/js?key='.$PS_API_KEY.
+                        'https://maps.googleapis.com/maps/api/js?key='.$QLO_MAP_API_KEY.
                         '&libraries=places,marker&loading=async&callback=initMap&language='.$this->context->language->iso_code.'&region='.$this->context->country->iso_code
                     );
                 }

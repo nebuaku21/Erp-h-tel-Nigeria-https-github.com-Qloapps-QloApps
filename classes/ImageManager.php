@@ -340,7 +340,7 @@ class ImageManagerCore
 
         // For each allowed MIME type, we are looking for it inside the current MIME type
         foreach ($mime_type_list as $type) {
-            if (strstr($mime_type, $type)) {
+            if (strstr($mime_type, (string) $type)) {
                 return true;
             }
         }
@@ -411,7 +411,7 @@ class ImageManagerCore
                 $max_file_size / 1000
             );
         }
-        if (substr($file['name'], -4) != '.ico') {
+        if (!str_ends_with($file['name'], '.ico')) {
             return Tools::displayError('Image format not recognized, allowed formats are: .ico');
         }
         if ($file['error']) {

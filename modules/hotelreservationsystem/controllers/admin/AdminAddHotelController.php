@@ -278,8 +278,8 @@ class AdminAddHotelController extends ModuleAdminController
         $maxCheckoutOffset = trim(Tools::getValue('max_checkout_offset'));
         $enableUseGlobalMinBookingOffset = Tools::getValue('enable_use_global_min_booking_offset');
         $minBookingOffset = trim(Tools::getValue('min_booking_offset'));
-        $latitude = Tools::getValue('loclatitude');
-        $longitude = Tools::getValue('loclongitude');
+        $latitude = number_format((float) Tools::getValue('loclatitude'), 8, '.', '');
+        $longitude = number_format((float) Tools::getValue('loclongitude'), 8, '.', '');
         $map_formated_address = Tools::getValue('locformatedAddr');
         $map_input_text = Tools::getValue('googleInputField');
         $hotelFeatures = Tools::getValue('id_features', array());
@@ -624,8 +624,8 @@ class AdminAddHotelController extends ModuleAdminController
             $objHotelBranch->check_in = $check_in;
             $objHotelBranch->check_out = $check_out;
             $objHotelBranch->rating = $rating;
-            $objHotelBranch->latitude = is_numeric($latitude) ? Tools::ps_round($latitude, 8) : $latitude;
-            $objHotelBranch->longitude = is_numeric($longitude) ? Tools::ps_round($longitude, 8) : $longitude;
+            $objHotelBranch->latitude = Validate::isCoordinate($latitude) ? Tools::ps_round($latitude, 8) : $latitude;
+            $objHotelBranch->longitude = Validate::isCoordinate($longitude) ? Tools::ps_round($longitude, 8) : $longitude;
             $objHotelBranch->map_formated_address = $map_formated_address;
             $objHotelBranch->map_input_text = $map_input_text;
             $objHotelBranch->save();

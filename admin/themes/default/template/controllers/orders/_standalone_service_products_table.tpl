@@ -25,18 +25,17 @@
         <table class="table" id="customer_products_details">
             <thead>
                 <tr>
-                    <th><span class="title_box">{l s='Image'}</th>
+                    <th><span class="title_box">{l s='Image'}</span></th>
                     <th><span class="title_box">{l s='Name'}</span></th>
                     <th><span class="title_box">{l s='Quantity'}</span></th>
                     <th><span class="title_box">{l s='Price (Tax excl.)'}</span></th>
                     <th><span class="title_box">{l s='Total Tax'}</span></th>
                     <th><span class="title_box">{l s='Total Price (Tax incl.)'}</span></th>
                     {if isset($refundReqProducts) && $refundReqProducts}
-                        <th><span class="title_box">{l s='Refund State'}</span></th>
-                        <th><span class="title_box">{l s='Refunded amount'}</span></th>
+                        <th><span class="title_box">{l s='No. of Refunds'}</span></th>
                     {/if}
-                    {if ($can_edit)}
-                        <th><span class="title_box">{l s='Actions'}</th>
+                    {if ($can_edit && !$order->hasBeenDelivered())}
+                        <th class="fixed-width-md center"><span class="title_box">{l s='Actions'}</span></th>
                     {/if}
                 </tr>
             </thead>
@@ -75,23 +74,19 @@
                             </td>
                             {if (isset($refundReqProducts) && $refundReqProducts)}
                                 <td>
-                                    {if $product.id_service_product_order_detail|in_array:$refundReqProducts}
-                                        {if $product.is_cancelled}
-                                            <span class="badge badge-danger">{l s='Cancelled'}</span>
-                                        {elseif isset($product.refund_info) && (!$product.refund_info.refunded || $product.refund_info.id_customization)}
-                                            <span class="badge" style="background-color:{$product.refund_info.color|escape:'html':'UTF-8'}">{$product.refund_info.name|escape:'html':'UTF-8'}</span>
+                                    <p>
+                                        {if $product.refund_count}
+                                            <a href="{$link->getAdminLink('AdminOrderRefundRequests')|escape:'html':'UTF-8'}&id_order={$order->id|intval}&id_service_product_order_detail={$product.id_service_product_order_detail|intval}" target="_blank">{$product.refund_count}</a>
                                         {else}
                                             <span>--</span>
                                         {/if}
+                                    </p>
+                                    {if $product.refund_amount}
+                                        <p class="badge badge-success refunded_amount">
+                                            {convertPriceWithCurrency price=$product.refund_amount currency=$currency->id}
+                                        </p>
                                     {else}
-                                        <span>--</span>
-                                    {/if}
-                                </td>
-                                <td>
-                                    {if $product.is_refunded && isset($product.refund_info) && $product.refund_info}
-                                        {convertPriceWithCurrency price=$product.refund_info.refunded_amount currency=$currency->id}
-                                    {else}
-                                        --
+                                        <p>--</p>
                                     {/if}
                                 </td>
                             {/if}
@@ -109,7 +104,7 @@
                                 &nbsp;
                                 {/if}
                                 </td>
-                                <td class="product_action">
+                                <td class="product_action center">
                                     {* edit/delete controls *}
                                     {if isset($refundReqProducts) && $refundReqProducts && $product.id_service_product_order_detail|in_array:$refundReqProducts && $product.is_cancelled}
                                         <button href="#" class="btn btn-default delete_product_line">
@@ -156,9 +151,9 @@
                     <tr>
                         {assign var=colspan value=6}
                         {if isset($refundReqProducts) && $refundReqProducts}
-                            {assign var=colspan value=($colspan+2)}
+                            {assign var=colspan value=($colspan+1)}
                         {/if}
-                        {if ($can_edit)}
+                        {if ($can_edit && !$order->hasBeenDelivered())}
                             {assign var=colspan value=($colspan+1)}
                         {/if}
                         <td class="list-empty hidden-print" colspan="{$colspan}">

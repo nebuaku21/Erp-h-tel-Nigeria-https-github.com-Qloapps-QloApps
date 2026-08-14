@@ -395,16 +395,11 @@ class AdminHotelGeneralSettingsController extends ModuleAdminController
             'googleMap' => array(
                 'title' => $this->l('Google Maps Settings'),
                 'fields' => array(
-                    'PS_API_KEY' => array(
+                    'QLO_MAP_API_KEY' => array(
                         'title' => $this->l('Google Maps API Key'),
-                        'hint' => $this->l('Unique API key for Google Maps.'),
+                        'hint' => $this->l('Unique API key for Google Maps. This key is verified with Google when you save.'),
                         'type' => 'text',
-                    ),
-                    'PS_MAP_ID' => array(
-                        'title' => $this->l('Google Map ID'),
-                        'hint' => $this->l('Map Id for Google Maps.'),
-                        'type' => 'text',
-                        'desc' => $this->l('Google Maps API Key and Google Map ID is required to display Google Maps.')
+                        'desc' => $this->l('Google Maps API Key is required to display Google Maps.')
                     ),
                     'WK_GOOGLE_ACTIVE_MAP' => array(
                         'title' => $this->l('Display Google Maps For Hotel Location'),
@@ -616,14 +611,6 @@ class AdminHotelGeneralSettingsController extends ModuleAdminController
                 $this->errors[] = $this->l('Minimum partial payment percentage should be more than 0.');
             } elseif (Tools::getValue('WK_ADVANCED_PAYMENT_GLOBAL_MIN_AMOUNT') > 100) {
                 $this->errors[] = $this->l('Minimum partial payment percentage should not be more than 100.');
-            }
-            if (Tools::getValue('WK_GOOGLE_ACTIVE_MAP')) {
-                if (!Tools::getValue('PS_API_KEY')) {
-                    $this->errors[] = $this->l('Please enter Google API key.');
-                }
-                if (!Tools::getValue('PS_MAP_ID')) {
-                    $this->errors[] = $this->l('Please enter Google Map Id.');
-                }
             }
             if (!trim(Tools::getValue('PS_SHOP_NAME'))) {
                 $this->errors[] = $this->l('Website name field is required');

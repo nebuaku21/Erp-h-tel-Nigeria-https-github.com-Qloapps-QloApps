@@ -87,7 +87,6 @@ var GoogleMapsManager = {
                 that.map = new google.maps.Map($(that.mapDiv).get(0), {
                     zoom: that.defaultZoom,
                     clickableIcons: true,
-                    mapId: PS_MAP_ID
                 });
                 that.map.setCenter(that.defaultLatLng);
                 if (that.defaultLatLng && that.formattedAddress) {
@@ -166,15 +165,13 @@ var GoogleMapsManager = {
         var that = this;
         that.clearAllMarkers();
 
-        let icon = document.createElement('img');
-        icon.src = PS_STORES_ICON;
-        icon.style.width = '24px';
-        icon.style.height = '24px';
-
-        var marker = new google.maps.marker.AdvancedMarkerElement({
+        var marker = new google.maps.Marker({
             position: latLng,
             map: that.map,
-            content: icon,
+            icon: {
+                url: PS_STORES_ICON,
+                scaledSize: new google.maps.Size(24, 24),
+            },
             draggable: true,
         });
         that.markers.push(marker);
@@ -234,10 +231,10 @@ var GoogleMapsManager = {
                 that.clearAllMarkers();
             });
 
-            var latLng = marker.position;
+            var latLng = marker.getPosition();
             that.setFormVars({
-                lat: latLng.lat,
-                lng: latLng.lng,
+                lat: latLng.lat(),
+                lng: latLng.lng(),
                 formattedAddress: content,
                 inputText: $('#pac-input').val(),
             });

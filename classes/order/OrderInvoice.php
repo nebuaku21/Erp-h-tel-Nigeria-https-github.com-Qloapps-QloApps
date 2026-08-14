@@ -861,6 +861,16 @@ class OrderInvoiceCore extends ObjectModel
     }
 
     /**
+     * Return tourism tax breakdown grouped by id_tax for invoice display.
+     *
+     * @return array  [['tax_name' => string, 'total_amount' => float], ...]
+     */
+    public function getTourismTaxBreakdown()
+    {
+        return OrderTourismTax::getBreakdownForInvoice((int) $this->id_order);
+    }
+
+    /**
      * Returns the ecotax taxes breakdown
      *
      * @since 1.5

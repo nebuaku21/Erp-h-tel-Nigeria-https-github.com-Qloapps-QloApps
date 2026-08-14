@@ -433,6 +433,36 @@ class HotelRoomTypeFeaturePricing extends ObjectModel
         $totalPrice['total_price_tax_incl'] = $totalPrice['total_price_tax_incl'] * $quantity;
         $totalPrice['total_price_tax_excl'] = $totalPrice['total_price_tax_excl'] * $quantity;
 
+        $totalPrice['tourism_tax_online'] = 0.0;
+        if (Configuration::get('QLO_USE_TOURISM_TAX')
+            && is_array($occupancy) && !empty($occupancy) && isset($occupancy[0]['adults'])
+        ) {
+            $idTourismTaxRulesGroup = Product::getIdTourismTaxRulesGroupByIdProduct((int) $id_product);
+            if ($idTourismTaxRulesGroup) {
+                $hotelBranch = new HotelBranchInformation((int) $objAddress->id_hotel);
+                $collectionType = (int) $hotelBranch->tourism_tax_collection_type;
+                $numNights = max(1, (int) HotelHelper::getNumberOfDays($date_from, $date_to));
+                $unitPriceTe = (float) $totalPrice['total_price_tax_excl'] / $numNights;
+                $idLang = (int) Context::getContext()->language->id;
+                $taxCalculator = TaxManagerFactory::getManager($objAddress, $idTourismTaxRulesGroup)->getTaxCalculator();
+                foreach ($occupancy as $roomOcc) {
+                    $childAges = !empty($roomOcc['child_ages']) ? (array) $roomOcc['child_ages'] : array();
+                    $tourismTaxResult = $taxCalculator->getTourismTaxRows(
+                        $unitPriceTe,
+                        $date_from,
+                        $numNights,
+                        $roomOcc['adults'],
+                        $childAges,
+                        $id_currency,
+                        $collectionType,
+                        $idLang,
+                        1
+                    );
+                    $totalPrice['tourism_tax_online'] += $tourismTaxResult['tourism_tax_online'];
+                }
+            }
+        }
+
         return $totalPrice;
     }
 
@@ -475,6 +505,9 @@ class HotelRoomTypeFeaturePricing extends ObjectModel
         $totalDurationPriceTE = $totalDurationPrice['total_price_tax_excl'];
         $numDaysInDuration = HotelHelper::getNumberOfDays($dateFrom, $dateTo);
         if ($use_tax) {
+            if (TourismTax::isGrossedUp($totalDurationPrice['tourism_tax_online'])) {
+                $totalDurationPriceTI += $totalDurationPrice['tourism_tax_online'];
+            }
             $pricePerDay = $totalDurationPriceTI/$numDaysInDuration;
         } else {
             $pricePerDay = $totalDurationPriceTE/$numDaysInDuration;

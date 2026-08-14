@@ -172,6 +172,7 @@ class HotelOrderRefundRules extends ObjectModel
                         0,
                         $objHtlBooking->id
                     );
+
                     $totalAmount = $objHtlBooking->total_price_tax_incl + $totalDemandsPrice + $totalServicesPrice;
 
                     if ($refundRules = $objHtlRefundRules->getHotelRefundRules($objHtlBooking->id_hotel, 0, 1)) {

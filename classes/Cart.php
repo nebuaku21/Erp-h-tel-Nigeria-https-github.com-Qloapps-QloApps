@@ -187,6 +187,7 @@ class CartCore extends ObjectModel
     const ONLY_CONVENIENCE_FEE = 18;
 
     const ONLY_PRODUCTS_WITH_DEMANDS = 19;
+    const ONLY_TOURISM_TAX = 20;
 
     public function __construct($id = null, $id_lang = null)
     {
@@ -1548,7 +1549,9 @@ class CartCore extends ObjectModel
         $compute_precision = $configuration->get('_PS_PRICE_COMPUTE_PRECISION_');
 
         if (!$this->id) {
-            return 0;
+            return $type == Cart::ONLY_TOURISM_TAX
+                ? array('tourism_tax_online' => 0.0, 'tourism_tax_online_service' => 0.0, 'tourism_tax_online_convenience_fee' => 0.0)
+                : 0;
         }
 
         $type = (int)$type;
@@ -1571,6 +1574,7 @@ class CartCore extends ObjectModel
             Cart::ADVANCE_PAYMENT,
             Cart::ADVANCE_PAYMENT_ONLY_PRODUCTS,
             Cart::ONLY_PRODUCTS_WITH_DEMANDS,
+            Cart::ONLY_TOURISM_TAX,
         );
 
         // Define virtual context to prevent case where the cart is not the in the global context
@@ -1637,6 +1641,9 @@ class CartCore extends ObjectModel
         }
         $products_total = array();
         $ecotax_total = 0;
+        $tourism_tax_total = 0.0;
+        $tourism_tax_online_service = 0.0;
+        $tourism_tax_online_convenience_fee = 0.0;
         $totalDemandsPrice = 0;
         $objCartBookingData = new HotelCartBookingData();
         $objServiceProductCartDetail = new ServiceProductCartDetail();
@@ -1773,6 +1780,11 @@ class CartCore extends ObjectModel
                             } else {
                                 $products_total[$id_tax_rules_group] += $lineTotal;
                             }
+
+                            if ($with_taxes && in_array($type, array(Cart::BOTH, Cart::BOTH_WITHOUT_SHIPPING, Cart::ONLY_TOURISM_TAX))) {
+                                $tourism_tax_total += $servicePorduct['tourism_tax_online'];
+                                $tourism_tax_online_service += $servicePorduct['tourism_tax_online'];
+                            }
                         }
                     }
 
@@ -1826,6 +1838,11 @@ class CartCore extends ObjectModel
                             } else {
                                 $products_total[$id_tax_rules_group] += $priceAdd;
                             }
+
+                            if ($with_taxes && in_array($type, array(Cart::BOTH, Cart::BOTH_WITHOUT_SHIPPING, Cart::ONLY_TOURISM_TAX))) {
+                                $tourism_tax_total += $servicePorduct['tourism_tax_online'];
+                                $tourism_tax_online_service += $servicePorduct['tourism_tax_online'];
+                            }
                         }
                     }
                 } else if (Product::SELLING_PREFERENCE_WITH_ROOM_TYPE == $product['selling_preference_type']) {
@@ -1855,6 +1872,15 @@ class CartCore extends ObjectModel
                             } else {
                                 $products_total[$id_tax_rules_group] += $servicePrice;
                             }
+
+                            if ($with_taxes && in_array($type, array(Cart::BOTH, Cart::BOTH_WITHOUT_SHIPPING, Cart::ONLY_TOURISM_TAX))) {
+                                $tourism_tax_total += $service['tourism_tax_online'];
+                                if ($product['auto_add_to_cart'] && Product::PRICE_ADDITION_TYPE_INDEPENDENT == $product['price_addition_type']) {
+                                    $tourism_tax_online_convenience_fee += $service['tourism_tax_online'];
+                                } else {
+                                    $tourism_tax_online_service += $service['tourism_tax_online'];
+                                }
+                            }
                         }
                     }
                 }
@@ -1864,8 +1890,6 @@ class CartCore extends ObjectModel
                 $priceDisplay = Group::getPriceDisplayMethod(Group::getCurrent()->id);
 
                 if ($type == Cart::ADVANCE_PAYMENT || $type == Cart::ADVANCE_PAYMENT_ONLY_PRODUCTS) {
-                    // getProductMinAdvPaymentAmountByIdCart already aggregates all rooms for this product internally,
-                    // so call it once and add once — not inside the per-room loop.
                     $advProductPrice = $objAdvPayment->getProductMinAdvPaymentAmountByIdCart(
                         $this->id,
                         $product['id_product'],
@@ -1911,6 +1935,10 @@ class CartCore extends ObjectModel
                         } else {
                             $products_total[$id_tax_rules_group] += Tools::processPriceRounding($totalPriceByProduct);
                         }
+
+                        if ($with_taxes && in_array($type, array(Cart::BOTH, Cart::BOTH_WITHOUT_SHIPPING, Cart::ONLY_TOURISM_TAX))) {
+                            $tourism_tax_total += $roomTotalPrice['tourism_tax_online'];
+                        }
                     }
                 }
             }
@@ -1918,6 +1946,15 @@ class CartCore extends ObjectModel
             // price of extra demands on room type in the cart
             $totalDemandsPrice += $objCartBookingData->getCartExtraDemands($this->id, $product['id_product'], 0, 0, 0, 1, 0, (int)$with_taxes);
         }
+
+        if ($type == Cart::ONLY_TOURISM_TAX) {
+            return array(
+                'tourism_tax_online' => $tourism_tax_total,
+                'tourism_tax_online_service' => $tourism_tax_online_service,
+                'tourism_tax_online_convenience_fee' => $tourism_tax_online_convenience_fee,
+            );
+        }
+
         foreach ($products_total as $key => $price) {
             $order_total += $price;
         }
@@ -2050,6 +2087,10 @@ class CartCore extends ObjectModel
 
         if ($type == Cart::BOTH || $type == Cart::ADVANCE_PAYMENT) {
             $order_total += $shipping_fees + $wrapping_fees;
+        }
+
+        if ($tourism_tax_total > 0) {
+            $order_total += $tourism_tax_total;
         }
 
         if ($order_total < 0 && $type != Cart::ONLY_DISCOUNTS) {
@@ -3943,6 +3984,20 @@ class CartCore extends ObjectModel
             $total_tax_without_discount = 0;
         }
 
+        $tourismTaxTotals = $this->getOrderTotal(true, Cart::ONLY_TOURISM_TAX);
+        $tourism_tax_online = $tourismTaxTotals['tourism_tax_online'];
+        $tourism_tax_online_convenience_fee = $tourismTaxTotals['tourism_tax_online_convenience_fee'];
+        $tourism_tax_online_service = $tourismTaxTotals['tourism_tax_online_service'];
+        $tourism_tax_online_room = $tourism_tax_online - $tourism_tax_online_service - $tourism_tax_online_convenience_fee;
+
+        $roomGrossUpAmount = TourismTax::isGrossedUp($tourism_tax_online_room) ? $tourism_tax_online_room : 0.0;
+        $serviceGrossUpAmount = TourismTax::isGrossedUp($tourism_tax_online_service) ? $tourism_tax_online_service : 0.0;
+        $convenienceFeeGrossUpAmount = TourismTax::isGrossedUp($tourism_tax_online_convenience_fee) ? $tourism_tax_online_convenience_fee : 0.0;
+        $total_rooms_wt += $roomGrossUpAmount;
+        $total_additional_services_wt += $serviceGrossUpAmount;
+        $convenience_fee_wt += $convenienceFeeGrossUpAmount;
+        $total_rooms_with_services_without_discount_ti += $roomGrossUpAmount + $serviceGrossUpAmount + $convenienceFeeGrossUpAmount;
+
         $summary = array(
             'delivery' => $delivery,
             'delivery_state' => State::getNameById($delivery->id_state),
@@ -3988,7 +4043,10 @@ class CartCore extends ObjectModel
             'total_rooms_with_services_without_discount_ti' => $total_rooms_with_services_without_discount_ti,
             'cart_total_without_discount_te' => $cart_total_without_discount_te,
             'cart_total_without_discount_ti' => $cart_total_without_discount_ti,
-            'total_tax_without_discount' => $total_tax_without_discount
+            'total_tax_without_discount' => $total_tax_without_discount,
+            'tourism_tax_online' => max(0.0, (float) $tourism_tax_online),
+            'total_tourism_tax' => max(0.0, (float) $tourism_tax_online),
+            'tourism_tax_grossed_up' => TourismTax::isGrossedUp($tourism_tax_online),
         );
         $hook = Hook::exec('actionCartSummary', $summary, null, true);
         if (is_array($hook)) {

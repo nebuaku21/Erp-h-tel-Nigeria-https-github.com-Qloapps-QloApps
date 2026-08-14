@@ -131,6 +131,9 @@ class OrderDetailCore extends ObjectModel
     /** @var float */
     public $ecotax_tax_rate;
 
+    /** @var float Tourism tax charged online for this order detail line */
+    public $tourism_tax_amount = 0;
+
     /** @var int */
     public $discount_quantity_applied;
 
@@ -218,7 +221,8 @@ class OrderDetailCore extends ObjectModel
             'tax_computation_method' =>        array('type' => self::TYPE_INT, 'validate' => 'isUnsignedId'),
             'id_tax_rules_group' =>        array('type' => self::TYPE_INT, 'validate' => 'isInt'),
             'ecotax' =>                    array('type' => self::TYPE_FLOAT, 'validate' => 'isFloat'),
-            'ecotax_tax_rate' =>            array('type' => self::TYPE_FLOAT, 'validate' => 'isFloat'),
+            'ecotax_tax_rate' =>           array('type' => self::TYPE_FLOAT, 'validate' => 'isFloat'),
+            'tourism_tax_amount' =>        array('type' => self::TYPE_FLOAT, 'validate' => 'isFloat'),
             'discount_quantity_applied' =>    array('type' => self::TYPE_INT, 'validate' => 'isInt'),
             'download_hash' =>                array('type' => self::TYPE_STRING, 'validate' => 'isGenericName'),
             'download_nb' =>                array('type' => self::TYPE_INT, 'validate' => 'isInt'),
@@ -728,6 +732,11 @@ class OrderDetailCore extends ObjectModel
         $this->unit_price_tax_excl = (float)$product['price'];
         $this->total_price_tax_incl = (float)$product['total_wt'];
         $this->total_price_tax_excl = (float)$product['total'];
+
+        if (isset($this->tax_calculator) && Product::getIdTourismTaxRulesGroupByIdProduct((int) $product['id_product'])) {
+            $this->unit_price_tax_incl = $this->tax_calculator->addTaxes($this->unit_price_tax_excl);
+            $this->total_price_tax_incl = $this->tax_calculator->addTaxes($this->total_price_tax_excl);
+        }
 
         $this->purchase_supplier_price = (float)$product['wholesale_price'];
         if ($product['id_supplier'] > 0 && ($supplier_price = ProductSupplier::getProductPrice((int)$product['id_supplier'], $product['id_product'], $product['id_product_attribute'], true)) > 0) {

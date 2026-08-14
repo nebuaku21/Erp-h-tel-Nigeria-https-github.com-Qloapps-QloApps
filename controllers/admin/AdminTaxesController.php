@@ -29,6 +29,10 @@
  */
 class AdminTaxesControllerCore extends AdminController
 {
+    protected $invalidCoreFields = array();
+    protected $invalidTierFields = array();
+    protected $invalidChildFields = array();
+
     public function __construct()
     {
         $this->bootstrap = true;
@@ -49,7 +53,21 @@ class AdminTaxesControllerCore extends AdminController
         $this->fields_list = array(
             'id_tax' => array('title' => $this->l('ID'), 'align' => 'center', 'class' => 'fixed-width-xs'),
             'name' => array('title' => $this->l('Name'), 'width' => 'auto'),
-            'rate' => array('title' => $this->l('Rate'), 'align' => 'center', 'suffix' => '%' , 'class' => 'fixed-width-md'),
+            'is_tourism_tax' => array(
+                'title' => $this->l('Tourism Tax'),
+                'align' => 'center',
+                'class' => 'fixed-width-sm',
+                'callback' => 'displayTourismTaxBadge',
+                'orderby' => false,
+                'type' => 'bool',
+            ),
+            'rate' => array(
+                'title' => $this->l('Rate'),
+                'align' => 'center',
+                'class' => 'fixed-width-md',
+                'callback' => 'displayRate',
+                'orderby' => false,
+            ),
             'active' => array('title' => $this->l('Enabled'), 'width' => 25, 'align' => 'center', 'active' => 'status', 'type' => 'bool', 'orderby' => false, 'class' => 'fixed-width-sm', 'remove_onclick' => true)
             );
 
@@ -110,9 +128,29 @@ class AdminTaxesControllerCore extends AdminController
                 );
         }
 
+        $this->fields_options['general']['fields']['QLO_USE_TOURISM_TAX'] = array(
+            'title' => $this->l('Use tourism tax'),
+            'hint' => $this->l('Enable tourism tax calculation for hotel room bookings.'),
+            'validation' => 'isBool',
+            'cast' => 'intval',
+            'type' => 'bool',
+        );
+
+        if (Configuration::get('QLO_USE_TOURISM_TAX') || Tools::getValue('QLO_USE_TOURISM_TAX')) {
+            $this->fields_options['general']['fields']['QLO_TOURISM_TAX_GROSSED_UP'] = array(
+                'title' => $this->l('Include tourism tax in displayed prices'),
+                'validation' => 'isBool',
+                'cast' => 'intval',
+                'type' => 'bool',
+            );
+        }
+
         parent::__construct();
 
         $this->_where .= ' AND a.deleted = 0';
+        $this->_join .= ' LEFT JOIN `'._DB_PREFIX_.'tourism_tax` tourism_tax ON tourism_tax.`id_tax` = a.`id_tax`';
+        $extraSelect = 'IFNULL(tourism_tax.`tax_calc_type`, 0) AS `tourism_tax_calc_type`, IFNULL(tourism_tax.`tax_value`, 0) AS `tourism_tax_value`';
+        $this->_select = ($this->_select ? $this->_select . ', ' : '') . $extraSelect;
     }
 
     public function initPageHeaderToolbar()
@@ -187,30 +225,240 @@ class AdminTaxesControllerCore extends AdminController
         return $tpl_enable->fetch();
     }
 
+    public function renderList()
+    {
+        $this->_new_list_header_design = true;
+
+        return parent::renderList();
+    }
+
     public function renderForm()
     {
+        $idTax = (int) Tools::getValue('id_' . $this->table);
+        $subtype = null;
+        $tiers = array();
+        $childRanges = array();
+        $contextCurrency = $this->context->currency;
+        $currencySign = Tools::safeOutput(trim($contextCurrency->prefix . $contextCurrency->suffix));
+
+        $isAnySubmit = Tools::isSubmit('submitAdd' . $this->table) || Tools::isSubmit('submitAdd' . $this->table . 'AndStay');
+
+        if ($idTax && !$isAnySubmit) {
+            $subtype = TourismTax::getByTaxId($idTax);
+            if ($subtype) {
+                if ($subtype->valid_from === '0000-00-00') {
+                    $subtype->valid_from = null;
+                }
+                if ($subtype->valid_to === '0000-00-00') {
+                    $subtype->valid_to = null;
+                }
+                $_POST['tax_calc_type'] = $subtype->tax_calc_type;
+                $_POST['is_per_night'] = $subtype->is_per_night;
+                $_POST['is_per_person'] = $subtype->is_per_person;
+                $_POST['tax_value'] = $subtype->tax_value;
+                $_POST['is_tiered'] = $subtype->is_tiered;
+                $_POST['has_child_rate'] = $subtype->has_child_rate;
+                $_POST['has_child_age_range'] = $subtype->has_child_age_range;
+                $_POST['valid_from'] = $subtype->valid_from ?: '';
+                $_POST['valid_to'] = $subtype->valid_to ?: '';
+
+                $tiers = TourismTaxTier::getByTaxId($idTax);
+                $childRanges = TourismTaxChildRange::getByTaxId($idTax);
+            }
+        } elseif ($isAnySubmit) {
+            $postTierIds = (array) Tools::getValue('tier_id', array());
+            $postTierMins = (array) Tools::getValue('tier_min', array());
+            $postTierMaxs = (array) Tools::getValue('tier_max', array());
+            $postTierValues = (array) Tools::getValue('tier_value', array());
+            foreach ($postTierIds as $i => $tierId) {
+                $tiers[] = array(
+                    'id_tier' => (int) $tierId,
+                    'min_amount' => isset($postTierMins[$i]) ? $postTierMins[$i] : '',
+                    'max_amount' => isset($postTierMaxs[$i]) ? $postTierMaxs[$i] : '',
+                    'tax_value' => isset($postTierValues[$i]) ? $postTierValues[$i] : '',
+                );
+            }
+
+            $postChildIds = (array) Tools::getValue('child_id', array());
+            $postChildMins = (array) Tools::getValue('child_min', array());
+            $postChildMaxs = (array) Tools::getValue('child_max', array());
+            $postChildValues = (array) Tools::getValue('child_value', array());
+            foreach ($postChildIds as $i => $childId) {
+                $childRanges[] = array(
+                    'id_child_range' => (int) $childId,
+                    'min_age' => isset($postChildMins[$i]) ? $postChildMins[$i] : '',
+                    'max_age' => isset($postChildMaxs[$i]) ? $postChildMaxs[$i] : '',
+                    'tax_value' => isset($postChildValues[$i]) ? $postChildValues[$i] : '',
+                );
+            }
+        }
+
+        $taxType = (int) Tools::getValue('tax_calc_type', 0);
+        $baseTaxValue = Tools::getValue('tax_value', $subtype ? $subtype->tax_value : 0);
+        $allDayKeys = TourismTax::DAY_KEYS;
+        if ($subtype && $subtype->special_days) {
+            $defaultSpecialDays = json_decode($subtype->special_days, true) ?: $allDayKeys;
+        } else {
+            $defaultSpecialDays = $allDayKeys;
+        }
+        $specialDaysChecked = Tools::getValue('valid_days', $defaultSpecialDays);
+        if (!is_array($specialDaysChecked)) {
+            $specialDaysChecked = $allDayKeys;
+        }
+
+        $initialTypeSign = ($taxType == 1) ? '%' : $currencySign;
+        $taxValueInputHtml = '
+            <div class="input-group col-lg-5">
+                <span class="input-group-addon" id="tourism-tax-type-sign" data-currency="' . htmlspecialchars($currencySign) . '">' . $initialTypeSign . '</span>
+                <input type="text" name="tax_value" id="tax_value"
+                    class="form-control' . (!empty($this->invalidCoreFields['tax_value']) ? ' error-border' : '') . '" value="' . htmlspecialchars($baseTaxValue) . '" />
+            </div>';
+        $rateCurrentValue = (float) Tools::getValue('rate', (isset($this->object) && $this->object) ? $this->object->rate : 0);
+        $rateInputHtml = '
+            <div class="input-group" style="max-width:220px">
+                <span class="input-group-addon">%</span>
+                <input type="text" name="rate" id="rate" class="form-control"
+                    value="' . $rateCurrentValue . '" maxlength="6" />
+            </div>';
+        $priceBracketsHtml = '
+            <table class="table" id="tourism-tax-tiers-table">
+                <thead><tr class="nodrag nodrop">
+                    <th class="col-sm-4 center">
+                        <label class="control-label">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars($this->l('Enter the minimum room price (tax excl.) for this bracket to apply. Leave blank for no lower limit.')) . '">
+                                ' . $this->l('Min price (from)') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-4 center">
+                        <label class="control-label">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars($this->l('Enter the maximum room price for this bracket. Leave blank for no upper limit.')) . '">
+                                ' . $this->l('Max price (up to)') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-3 center">
+                        <label class="control-label required">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars($this->l('Enter the tax value applied when the room price falls within this bracket.')) . '">
+                                ' . $this->l('Tax value') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-1 center">--</th>
+                </tr></thead>
+                <tbody id="tourism-tax-tiers-body">';
+        foreach ($tiers as $tierRowIndex => $tier) {
+            $priceBracketsHtml .= $this->buildTierRow($tierRowIndex, $tier);
+        }
+        $priceBracketsHtml .= '
+                </tbody>
+            </table>
+            <div class="form-group tourism-tax-add-row-btn">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-default" id="tourism-tax-add-tier">
+                        <i class="icon-plus-circle"></i> ' . $this->l('Add Range') . '
+                    </button>
+                </div>
+            </div>
+            <script type="text/x-template" id="tourism-tax-tier-row-tpl">'
+                . $this->buildTierRow('__IDX__', array())
+            . '</script>';
+
+        $infantMaxAge = (int) Configuration::get('QLO_GLOBAL_MAX_INFANT_AGE');
+        $childMaxAge = (int) Configuration::get('WK_GLOBAL_CHILD_MAX_AGE');
+
+        $ageBandsHtml = '
+            <table class="table" id="tourism-tax-child-table">
+                <thead><tr class="nodrag nodrop">
+                    <th class="col-sm-4 center">
+                        <label class="control-label">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars(sprintf($this->l('Enter the minimum age (inclusive) for this child band. Leave blank for no lower limit. Cannot be below %d.'), $infantMaxAge)) . '">
+                                ' . $this->l('Min age') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-4 center">
+                        <label class="control-label">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars(sprintf($this->l('Enter the maximum age for this band. Leave blank for no upper limit. Cannot be %d or above (the general child age setting).'), $childMaxAge)) . '">
+                                ' . $this->l('Max age') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-3 center">
+                        <label class="control-label required">
+                            <span class="label-tooltip" data-toggle="tooltip" data-original-title="' . htmlspecialchars($this->l('Enter the tax value applied for children within this age band.')) . '">
+                                ' . $this->l('Tax value') . '
+                            </span>
+                        </label>
+                    </th>
+                    <th class="col-sm-1 center">--</th>
+                </tr></thead>
+                <tbody id="tourism-tax-child-body">';
+        foreach ($childRanges as $rangeRowIndex => $range) {
+            $ageBandsHtml .= $this->buildChildRangeRow($rangeRowIndex, $range);
+        }
+        $ageBandsHtml .= '
+                </tbody>
+            </table>
+            <div class="form-group tourism-tax-add-row-btn">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-default" id="tourism-tax-add-child">
+                        <i class="icon-plus-circle"></i> ' . $this->l('Add Range') . '
+                    </button>
+                </div>
+            </div>
+            <script type="text/x-template" id="tourism-tax-child-row-tpl">'
+                . $this->buildChildRangeRow('__IDX__', array())
+            . '</script>';
+
+        $validFromValue = Tools::getValue('valid_from', $subtype ? ($subtype->valid_from ?: '') : '');
+        $validToValue = Tools::getValue('valid_to', $subtype ? ($subtype->valid_to ?: '') : '');
+        $weekdayLabels = array(
+            'mon' => $this->l('Mon'), 'tue' => $this->l('Tue'), 'wed' => $this->l('Wed'),
+            'thu' => $this->l('Thu'), 'fri' => $this->l('Fri'), 'sat' => $this->l('Sat'),
+            'sun' => $this->l('Sun'),
+        );
+
+        $weekdayCheckboxesHtml = '<div>';
+        foreach ($weekdayLabels as $dayKey => $label) {
+            $checked = in_array($dayKey, $specialDaysChecked) ? ' checked="checked"' : '';
+            $weekdayCheckboxesHtml .= '
+                <label class="checkbox-inline">
+                    <input type="checkbox" name="valid_days[]" value="' . $dayKey . '"' . $checked . ' /> '
+                    . $label . '
+                </label>';
+        }
+        $weekdayCheckboxesHtml .= '</div>';
+
+        $validityInputHtml = '
+            <div class="row">
+                <div class="col-sm-5">
+                    <div class="input-group">
+                        <span class="input-group-addon">' . $this->l('From') . '</span>
+                        <input type="text" name="valid_from" id="valid_from"
+                            class="datepicker form-control' . (!empty($this->invalidCoreFields['valid_from']) ? ' error-border' : '') . '" autocomplete="off"
+                            value="' . htmlspecialchars($validFromValue) . '" />
+                        <span class="input-group-addon"><i class="icon-calendar-empty"></i></span>
+                    </div>
+                </div>
+                <div class="col-sm-5">
+                    <div class="input-group">
+                        <span class="input-group-addon">' . $this->l('To') . '</span>
+                        <input type="text" name="valid_to" id="valid_to"
+                            class="datepicker form-control' . (!empty($this->invalidCoreFields['valid_to']) ? ' error-border' : '') . '" autocomplete="off"
+                            value="' . htmlspecialchars($validToValue) . '" />
+                        <span class="input-group-addon"><i class="icon-calendar-empty"></i></span>
+                    </div>
+                    <p class="help-block" id="tourism-tax-date-error" style="color:#a94442;display:none;margin-top:4px"></p>
+                </div>
+            </div>';
+
         $this->fields_form = array(
             'legend' => array(
                 'title' => $this->l('Taxes'),
-                'icon' => 'icon-money'
+                'icon' => 'icon-money',
             ),
             'input' => array(
-                array(
-                    'type' => 'text',
-                    'label' => $this->l('Name'),
-                    'name' => 'name',
-                    'required' => true,
-                    'lang' => true,
-                    'hint' => $this->l('Tax name to display in carts and on invoices (e.g. "VAT").').' - '.$this->l('Invalid characters').' <>;=#{}'
-                ),
-                array(
-                    'type' => 'text',
-                    'label' => $this->l('Rate'),
-                    'name' => 'rate',
-                    'maxlength' => 6,
-                    'required' => true,
-                    'hint' => $this->l('Format: XX.XX or XX.XXX (e.g. 19.60 or 13.925)').' - '.$this->l('Invalid characters').' <>;=#{}'
-                ),
                 array(
                     'type' => 'switch',
                     'label' => $this->l('Enable'),
@@ -229,15 +477,163 @@ class AdminTaxesControllerCore extends AdminController
                             'label' => $this->l('Disabled')
                         )
                     )
-                )
+                ),
+                array(
+                    'type' => 'text',
+                    'label' => $this->l('Name'),
+                    'name' => 'name',
+                    'required' => true,
+                    'lang' => true,
+                    'col' => 4,
+                    'hint' => $this->l('Tax name to display in carts and on invoices (e.g. "City Tax").')
+                        . ' - ' . $this->l('Invalid characters') . ' <>;=#{}',
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Is tourism tax'),
+                    'name' => 'is_tourism_tax',
+                    'is_bool' => true,
+                    'hint' => $this->l('When enabled, this tax will be used for tourism tax purposes only.'),
+                    'values' => array(
+                        array('id' => 'is_tourism_tax_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'is_tourism_tax_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'select',
+                    'label' => $this->l('Tax Calculation Type'),
+                    'name' => 'tax_calc_type',
+                    'form_group_class' => 'tourism-tax-field',
+                    'options' => array(
+                        'query' => array(
+                            array('id' => 0, 'name' => $this->l('Fixed amount')),
+                            array('id' => 1, 'name' => $this->l('Percentage')),
+                        ),
+                        'id' => 'id',
+                        'name' => 'name',
+                    ),
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Tax value'),
+                    'name' => 'tax_value_wrap',
+                    'required' => true,
+                    'html_content' => $taxValueInputHtml,
+                    'form_group_class' => 'tourism-tax-field',
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Rate'),
+                    'name' => 'rate_wrap',
+                    'html_content' => $rateInputHtml,
+                    'hint' => $this->l('Format: XX.XX or XX.XXX (e.g. 19.60 or 13.925)')
+                        . ' - ' . $this->l('Invalid characters') . ' <>;=#{}',
+                    'form_group_class' => 'tourism-tax-non-tourism',
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Per night'),
+                    'name' => 'is_per_night',
+                    'is_bool' => true,
+                    'hint' => $this->l('When enabled, the tax amount applies for each night of the booking instead of once per booking.'),
+                    'form_group_class' => 'tourism-tax-field',
+                    'values' => array(
+                        array('id' => 'per_night_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'per_night_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Per occupancy'),
+                    'name' => 'is_per_person',
+                    'is_bool' => true,
+                    'hint' => $this->l('When enabled, the tax amount multiplies by the number of adult occupants.'),
+                    'form_group_class' => 'tourism-tax-field',
+                    'values' => array(
+                        array('id' => 'per_person_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'per_person_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Apply on child'),
+                    'name' => 'has_child_rate',
+                    'is_bool' => true,
+                    'hint' => sprintf(
+                        $this->l('When enabled, children pay the adult rate by default (default child age ranges %d–%d according to current general settings.'),
+                        $infantMaxAge,
+                        $childMaxAge - 1
+                    ),
+                    'form_group_class' => 'tourism-tax-field',
+                    'values' => array(
+                        array('id' => 'child_rate_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'child_rate_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Set child age range'),
+                    'name' => 'has_child_age_range',
+                    'is_bool' => true,
+                    'hint' => $this->l('When enabled, define a custom set of child age ranges below, each with its own tax value.'),
+                    'form_group_class' => 'tourism-tax-field tourism-tax-child-field',
+                    'values' => array(
+                        array('id' => 'child_age_range_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'child_age_range_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Child age ranges'),
+                    'name' => 'child_ranges',
+                    'html_content' => $ageBandsHtml,
+                    'form_group_class' => 'tourism-tax-field tourism-tax-child-band-field',
+                ),
+                array(
+                    'type' => 'switch',
+                    'label' => $this->l('Tiered pricing'),
+                    'name' => 'is_tiered',
+                    'is_bool' => true,
+                    'hint' => $this->l('When enabled, the tax amount is determined by the matching price range. Prices outside all ranges use the base tax amount.'),
+                    'form_group_class' => 'tourism-tax-field',
+                    'values' => array(
+                        array('id' => 'tiered_on', 'value' => 1, 'label' => $this->l('Yes')),
+                        array('id' => 'tiered_off', 'value' => 0, 'label' => $this->l('No')),
+                    ),
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Price ranges'),
+                    'name' => 'tiers',
+                    'html_content' => $priceBracketsHtml,
+                    'form_group_class' => 'tourism-tax-field tourism-tax-tiered-field',
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Valid'),
+                    'name' => 'validity_wrap',
+                    'html_content' => $validityInputHtml
+                        . '<p class="help-block">'
+                            . $this->l('Leave both blank to apply with no date restriction. Set only "From" for no end date, or only "To" for no start date.')
+                        . '</p>',
+                    'form_group_class' => 'tourism-tax-field',
+                ),
+                array(
+                    'type' => 'html',
+                    'label' => $this->l('Valid days'),
+                    'name' => 'valid_days_wrap',
+                    'html_content' => $weekdayCheckboxesHtml
+                        . '<p class="help-block">'
+                            . $this->l('Uncheck days when the tax should not apply within the date range.')
+                        . '</p>',
+                    'form_group_class' => 'tourism-tax-field',
+                ),
             ),
-            'submit' => array(
-                'title' => $this->l('Save')
-            ),
+            'submit' => array('title' => $this->l('Save')),
             'buttons' => array(
                 'save-and-stay' => array(
                     'title' => $this->l('Save and stay'),
-                    'name' => 'submitAdd'.$this->table.'AndStay',
+                    'name' => 'submitAdd' . $this->table . 'AndStay',
                     'type' => 'submit',
                     'class' => 'btn btn-default pull-right',
                     'icon' => 'process-icon-save',
@@ -248,25 +644,150 @@ class AdminTaxesControllerCore extends AdminController
         return parent::renderForm();
     }
 
+    /**
+     * @param int|string $idx  Row index or '__IDX__' for JS template
+     * @param array      $tier
+     * @return string
+     */
+    protected function buildTierRow($idx, array $tier)
+    {
+        $minRaw = isset($tier['min_amount']) ? $tier['min_amount'] : '';
+        $min = (is_numeric($minRaw) && (float) $minRaw == 0) ? '' : $minRaw;
+        $maxRaw = isset($tier['max_amount']) ? $tier['max_amount'] : '';
+        $max = (is_numeric($maxRaw) && (float) $maxRaw == 0) ? '' : $maxRaw;
+        $val = isset($tier['tax_value']) ? $tier['tax_value'] : '';
+        $id = isset($tier['id_tier']) ? (int) $tier['id_tier'] : 0;
+        $rowErrors = isset($this->invalidTierFields[$idx]) ? $this->invalidTierFields[$idx] : array();
+
+        return '
+            <tr class="tourism-tax-tier-row nodrag nodrop">
+                <td class="col-sm-4 center">
+                    <input type="text" name="tier_min[' . $idx . ']"
+                        value="' . htmlspecialchars($min) . '" class="form-control' . (!empty($rowErrors['min']) ? ' error-border' : '') . '" placeholder="0" />
+                </td>
+                <td class="col-sm-4 center">
+                    <input type="text" name="tier_max[' . $idx . ']"
+                        value="' . htmlspecialchars($max) . '" class="form-control' . (!empty($rowErrors['max']) ? ' error-border' : '') . '" placeholder="' . $this->l('No cap') . '" />
+                </td>
+                <td class="col-sm-3 center">
+                    <div class="input-group">
+                        <span class="input-group-addon tourism-tax-row-type-sign"></span>
+                        <input type="text" name="tier_value[' . $idx . ']"
+                            value="' . htmlspecialchars($val) . '" class="form-control' . (!empty($rowErrors['value']) ? ' error-border' : '') . '" />
+                    </div>
+                </td>
+                <td class="col-sm-1 center">
+                    <input type="hidden" name="tier_id[' . $idx . ']" value="' . $id . '" />
+                    <a href="#" class="btn btn-default tourism-tax-remove-row">
+                        <i class="icon-trash"></i>
+                    </a>
+                </td>
+            </tr>';
+    }
+
+    /**
+     * @param int|string $idx  Row index or '__IDX__' for JS template
+     * @param array      $range
+     * @return string
+     */
+    protected function buildChildRangeRow($idx, array $range)
+    {
+        $minRaw = isset($range['min_age']) ? $range['min_age'] : '';
+        $min = (is_numeric($minRaw) && (int) $minRaw == 0) ? '' : $minRaw;
+        $maxRaw = isset($range['max_age']) ? $range['max_age'] : '';
+        $max = (is_numeric($maxRaw) && (int) $maxRaw == 0) ? '' : $maxRaw;
+        $val = isset($range['tax_value']) ? $range['tax_value'] : '';
+        $id = isset($range['id_child_range']) ? (int) $range['id_child_range'] : 0;
+        $rowErrors = isset($this->invalidChildFields[$idx]) ? $this->invalidChildFields[$idx] : array();
+
+        return '
+            <tr class="tourism-tax-child-row nodrag nodrop">
+                <td class="col-sm-4 center">
+                    <input type="text" name="child_min[' . $idx . ']"
+                        value="' . htmlspecialchars($min) . '" class="form-control' . (!empty($rowErrors['min']) ? ' error-border' : '') . '" placeholder="0" />
+                </td>
+                <td class="col-sm-4 center">
+                    <input type="text" name="child_max[' . $idx . ']"
+                        value="' . htmlspecialchars($max) . '" class="form-control' . (!empty($rowErrors['max']) ? ' error-border' : '') . '" placeholder="' . $this->l('No cap') . '" />
+                </td>
+                <td class="col-sm-3 center">
+                    <div class="input-group">
+                        <span class="input-group-addon tourism-tax-row-type-sign"></span>
+                        <input type="text" name="child_value[' . $idx . ']"
+                            value="' . htmlspecialchars($val) . '" class="form-control' . (!empty($rowErrors['value']) ? ' error-border' : '') . '" />
+                    </div>
+                </td>
+                <td class="col-sm-1 center">
+                    <input type="hidden" name="child_id[' . $idx . ']" value="' . $id . '" />
+                    <a href="#" class="btn btn-default tourism-tax-remove-row">
+                        <i class="icon-trash"></i>
+                    </a>
+                </td>
+            </tr>';
+    }
+
+    /**
+     * List column callback: display a Yes/No badge for is_tourism_tax.
+     *
+     * @param mixed $value  1 or 0
+     * @param array $row
+     * @return string
+     */
+    public function displayTourismTaxBadge($value, $row)
+    {
+        if ($value) {
+            return '<span class="badge badge-success">' . $this->l('Yes') . '</span>';
+        }
+        return '<span class="badge badge-danger">' . $this->l('No') . '</span>';
+    }
+
+    /**
+     * List column callback: display tax rate with the correct symbol.
+     * Tourism-fixed taxes show currency sign; tourism-percent and regular taxes show %.
+     *
+     * @param mixed $value  ps_tax.rate
+     * @param array $row    Full list row (includes tourism_tax_calc_type, tourism_tax_value from join)
+     * @return string
+     */
+    public function displayRate($value, $row)
+    {
+        return TourismTax::getFormattedRateForDisplay($value, $row, $this->context->currency);
+    }
+
     public function postProcess()
     {
         if ($this->action == 'save') {
+            if ((int) Tools::getValue('is_tourism_tax')) {
+                $_POST['rate'] = '0';
+            }
             /* Checking fields validity */
             $this->validateRules();
+            $this->validateTourismTaxFields();
             if (!count($this->errors)) {
-                $id = (int)(Tools::getValue('id_'.$this->table));
+                $existingTaxId = (int)(Tools::getValue('id_'.$this->table));
+                $isTourismTax = (int) Tools::getValue('is_tourism_tax');
 
                 /* Object update */
-                if (isset($id) && !empty($id)) {
+                if (isset($existingTaxId) && !empty($existingTaxId)) {
                     /** @var Tax $object */
-                    $object = new $this->className($id);
+                    $object = new $this->className($existingTaxId);
                     if (Validate::isLoadedObject($object)) {
+                        $wasTourismTax = (int) $object->is_tourism_tax;
                         $this->copyFromPost($object, $this->table);
                         $result = $object->update(false, false);
 
                         if (!$result) {
                             $this->errors[] = Tools::displayError('An error occurred while updating an object.').' <b>'.$this->table.'</b>';
                         } elseif ($this->postImage($object->id)) {
+                            if ($isTourismTax) {
+                                $this->saveTourismTaxSubtype($object->id);
+                            }
+                            if ($wasTourismTax && !$isTourismTax) {
+                                $this->cleanTaxFromTourismTaxRulesGroups($object->id);
+                            }
+                            if (!$wasTourismTax && $isTourismTax) {
+                                $this->cleanTaxFromVatTaxRulesGroups($object->id);
+                            }
                             if (Tools::isSubmit('submitAdd'.$this->table.'AndStay')) {
                                 Tools::redirectAdmin(self::$currentIndex.'&update'.$this->table.'&id_'.$this->table.'='.$object->id.'&conf=4'.'&token='.$this->token);
                             } else {
@@ -286,12 +807,14 @@ class AdminTaxesControllerCore extends AdminController
                     if (!$object->add()) {
                         $this->errors[] = Tools::displayError('An error occurred while creating an object.').' <b>'.$this->table.'</b>';
                     } elseif ($this->postImage($object->id)) {
+                        if ($isTourismTax) {
+                            $this->saveTourismTaxSubtype($object->id);
+                        }
                         if (Tools::isSubmit('submitAdd'.$this->table.'AndStay')) {
                             Tools::redirectAdmin(self::$currentIndex.'&update'.$this->table.'&id_'.$this->table.'='.$object->id.'&conf=3'.'&token='.$this->token);
                         } else {
                             Tools::redirectAdmin(self::$currentIndex.'&conf=3&token='.$this->token);
                         }
-                        Tools::redirectAdmin(self::$currentIndex.'&id_'.$this->table.'='.$object->id.'&conf=3'.'&token='.$this->token);
                     }
                 }
             } else {
@@ -299,6 +822,272 @@ class AdminTaxesControllerCore extends AdminController
             }
         } else {
             parent::postProcess();
+        }
+    }
+
+    /**
+     * Validate tourism-tax-specific fields and append to $this->errors.
+     */
+    protected function validateTourismTaxFields()
+    {
+        if (!(int) Tools::getValue('is_tourism_tax')) {
+            return;
+        }
+
+        $taxValue = Tools::getValue('tax_value', '');
+        if ($taxValue === '') {
+            $this->errors[] = $this->l('Tax value is required.');
+            $this->invalidCoreFields['tax_value'] = true;
+        } else {
+            if (!is_numeric($taxValue)) {
+                $this->errors[] = $this->l('Tax value must be a valid number.');
+                $this->invalidCoreFields['tax_value'] = true;
+            } elseif ((float) $taxValue < 0) {
+                $this->errors[] = $this->l('Tax value cannot be negative.');
+                $this->invalidCoreFields['tax_value'] = true;
+            }
+        }
+
+        $validFrom = trim(Tools::getValue('valid_from', ''));
+        $validTo = trim(Tools::getValue('valid_to', ''));
+        if ($validFrom === '0000-00-00') { $validFrom = ''; }
+        if ($validTo === '0000-00-00') { $validTo = ''; }
+        if ($validFrom !== '' && !Validate::isDate($validFrom)) {
+            $this->errors[] = $this->l('"Valid from" is not a valid date (use YYYY-MM-DD).');
+            $this->invalidCoreFields['valid_from'] = true;
+        }
+        if ($validTo !== '' && !Validate::isDate($validTo)) {
+            $this->errors[] = $this->l('"Valid to" is not a valid date (use YYYY-MM-DD).');
+            $this->invalidCoreFields['valid_to'] = true;
+        }
+        if ($validFrom !== '' && $validTo !== ''
+            && Validate::isDate($validFrom) && Validate::isDate($validTo)
+            && strtotime($validTo) < strtotime($validFrom)
+        ) {
+            $this->errors[] = $this->l('"Valid to" must be on or after "Valid from".');
+            $this->invalidCoreFields['valid_from'] = true;
+            $this->invalidCoreFields['valid_to'] = true;
+        }
+
+        if ((int) Tools::getValue('has_child_rate') && (int) Tools::getValue('has_child_age_range')) {
+            $infantMaxAge = (int) Configuration::get('QLO_GLOBAL_MAX_INFANT_AGE');
+            $childMaxAge = (int) Configuration::get('WK_GLOBAL_CHILD_MAX_AGE');
+            $submittedBandMins = Tools::getValue('child_min', array());
+            $submittedBandMaxs = Tools::getValue('child_max', array());
+            $submittedBandValues = Tools::getValue('child_value', array());
+            if (empty($submittedBandValues)) {
+                $this->errors[] = $this->l('Add at least one band or disable "Apply on child".');
+            }
+            $filledBands = array();
+            foreach ($submittedBandValues as $rowIndex => $taxValue) {
+                $bandMinRaw = isset($submittedBandMins[$rowIndex]) ? $submittedBandMins[$rowIndex] : '';
+                $bandMaxRaw = isset($submittedBandMaxs[$rowIndex]) ? $submittedBandMaxs[$rowIndex] : '';
+                $rowNum = (int) $rowIndex + 1;
+                if ($taxValue === '' || $taxValue === false) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: tax value is required.'), $rowNum);
+                    $this->invalidChildFields[$rowIndex]['value'] = true;
+                    continue;
+                }
+                $bandMin = ($bandMinRaw !== '') ? (int) $bandMinRaw : 0;
+                $bandMax = ($bandMaxRaw !== '') ? (int) $bandMaxRaw : 0;
+                if (!is_numeric($taxValue)) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: tax value must be a valid number.'), $rowNum);
+                    $this->invalidChildFields[$rowIndex]['value'] = true;
+                } elseif ((float) $taxValue < 0) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: tax value cannot be negative.'), $rowNum);
+                    $this->invalidChildFields[$rowIndex]['value'] = true;
+                }
+                if ($bandMax > 0 && $bandMin > $bandMax) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: min age cannot be greater than max age.'), $rowNum);
+                    $this->invalidChildFields[$rowIndex]['min'] = true;
+                    $this->invalidChildFields[$rowIndex]['max'] = true;
+                }
+                if ($bandMin > 0 && $bandMin < $infantMaxAge) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: min age cannot be below the infant age (%d).'), $rowNum, $infantMaxAge);
+                    $this->invalidChildFields[$rowIndex]['min'] = true;
+                }
+                if ($bandMax > 0 && $bandMax >= $childMaxAge) {
+                    $this->errors[] = sprintf($this->l('Child band #%d: max age cannot be %d or above (the general child age setting).'), $rowNum, $childMaxAge);
+                    $this->invalidChildFields[$rowIndex]['max'] = true;
+                }
+                $filledBands[] = array('minAge' => $bandMin, 'maxAge' => $bandMax, 'rowNum' => $rowNum, 'rowIndex' => $rowIndex);
+            }
+            $bandCount = count($filledBands);
+            for ($outerIdx = 0; $outerIdx < $bandCount; $outerIdx++) {
+                for ($innerIdx = $outerIdx + 1; $innerIdx < $bandCount; $innerIdx++) {
+                    $outerBand = $filledBands[$outerIdx];
+                    $innerBand = $filledBands[$innerIdx];
+                    $outerMaxEffective = ($outerBand['maxAge'] == 0) ? PHP_INT_MAX : $outerBand['maxAge'];
+                    $innerMaxEffective = ($innerBand['maxAge'] == 0) ? PHP_INT_MAX : $innerBand['maxAge'];
+                    if ($outerBand['minAge'] <= $innerMaxEffective && $outerMaxEffective >= $innerBand['minAge']) {
+                        $this->errors[] = sprintf(
+                            $this->l('Child age bands #%d and #%d overlap. Each band must cover a distinct age range.'),
+                            $outerBand['rowNum'],
+                            $innerBand['rowNum']
+                        );
+                        $this->invalidChildFields[$outerBand['rowIndex']]['min'] = true;
+                        $this->invalidChildFields[$outerBand['rowIndex']]['max'] = true;
+                        $this->invalidChildFields[$innerBand['rowIndex']]['min'] = true;
+                        $this->invalidChildFields[$innerBand['rowIndex']]['max'] = true;
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        if ((int) Tools::getValue('is_tiered')) {
+            $submittedTierMins = Tools::getValue('tier_min', array());
+            $submittedTierMaxs = Tools::getValue('tier_max', array());
+            $submittedTierValues = Tools::getValue('tier_value', array());
+            if (empty($submittedTierValues)) {
+                $this->errors[] = $this->l('Add at least one bracket or disable "Tiered pricing".');
+            }
+            $filledTiers = array();
+            foreach ($submittedTierValues as $rowIndex => $taxValue) {
+                $tierMinRaw = isset($submittedTierMins[$rowIndex]) ? $submittedTierMins[$rowIndex] : '';
+                $tierMaxRaw = isset($submittedTierMaxs[$rowIndex]) ? $submittedTierMaxs[$rowIndex] : '';
+                $rowNum = (int) $rowIndex + 1;
+                if ($taxValue === '' || $taxValue === false) {
+                    $this->errors[] = sprintf($this->l('Tier #%d: tax value is required.'), $rowNum);
+                    $this->invalidTierFields[$rowIndex]['value'] = true;
+                    continue;
+                }
+                $tierMin = ($tierMinRaw !== '') ? (float) $tierMinRaw : 0.0;
+                $tierMax = ($tierMaxRaw !== '') ? (float) $tierMaxRaw : 0.0;
+                if (!is_numeric($taxValue)) {
+                    $this->errors[] = sprintf($this->l('Tier #%d: tax value must be a valid number.'), $rowNum);
+                    $this->invalidTierFields[$rowIndex]['value'] = true;
+                } elseif ((float) $taxValue < 0) {
+                    $this->errors[] = sprintf($this->l('Tier #%d: tax value cannot be negative.'), $rowNum);
+                    $this->invalidTierFields[$rowIndex]['value'] = true;
+                }
+                if ($tierMax > 0 && $tierMin > $tierMax) {
+                    $this->errors[] = sprintf($this->l('Tier #%d: min price cannot be greater than max price.'), $rowNum);
+                    $this->invalidTierFields[$rowIndex]['min'] = true;
+                    $this->invalidTierFields[$rowIndex]['max'] = true;
+                }
+                $filledTiers[] = array('minPrice' => $tierMin, 'maxPrice' => $tierMax, 'rowNum' => $rowNum, 'rowIndex' => $rowIndex);
+            }
+            $tierCount = count($filledTiers);
+            for ($outerIdx = 0; $outerIdx < $tierCount; $outerIdx++) {
+                for ($innerIdx = $outerIdx + 1; $innerIdx < $tierCount; $innerIdx++) {
+                    $outerTier = $filledTiers[$outerIdx];
+                    $innerTier = $filledTiers[$innerIdx];
+                    $outerMaxEffective = ($outerTier['maxPrice'] == 0) ? PHP_FLOAT_MAX : $outerTier['maxPrice'];
+                    $innerMaxEffective = ($innerTier['maxPrice'] == 0) ? PHP_FLOAT_MAX : $innerTier['maxPrice'];
+                    if ($outerTier['minPrice'] < $innerMaxEffective && $outerMaxEffective > $innerTier['minPrice']) {
+                        $this->errors[] = sprintf(
+                            $this->l('Price brackets #%d and #%d overlap. Each bracket must cover a distinct price range.'),
+                            $outerTier['rowNum'],
+                            $innerTier['rowNum']
+                        );
+                        $this->invalidTierFields[$outerTier['rowIndex']]['min'] = true;
+                        $this->invalidTierFields[$outerTier['rowIndex']]['max'] = true;
+                        $this->invalidTierFields[$innerTier['rowIndex']]['min'] = true;
+                        $this->invalidTierFields[$innerTier['rowIndex']]['max'] = true;
+                        break 2;
+                    }
+                }
+            }
+        }
+    }
+
+    public function setMedia()
+    {
+        parent::setMedia();
+        if ($this->display == 'edit' || $this->display == 'add') {
+            $this->addCSS(_MODULE_DIR_ . 'hotelreservationsystem/views/css/HotelReservationAdmin.css');
+            Media::addJsDef(array('tourismTaxDateErrorMsg' => $this->l('"Valid to" must be on or after "Valid from".')));
+            $this->addJs(_MODULE_DIR_ . 'hotelreservationsystem/views/js/TourismTaxForm.js');
+        }
+    }
+
+    /**
+     * @param int $idTax
+     */
+    protected function saveTourismTaxSubtype($idTax)
+    {
+        $idTax = (int) $idTax;
+        $tourismTax = TourismTax::getByTaxId($idTax);
+        $tourismTaxExists = (bool) $tourismTax;
+        if (!$tourismTax) {
+            $tourismTax = new TourismTax();
+            $tourismTax->id = $idTax;
+        }
+        $tourismTax->tax_calc_type = (int) Tools::getValue('tax_calc_type', 0);
+        $tourismTax->is_per_night = (int) Tools::getValue('is_per_night', 1);
+        $tourismTax->is_per_person = (int) Tools::getValue('is_per_person', 0);
+        $tourismTax->tax_value = (float) Tools::getValue('tax_value', 0);
+        $tourismTax->is_tiered = (int) Tools::getValue('is_tiered', 0);
+        $tourismTax->has_child_rate = (int) Tools::getValue('has_child_rate', 0);
+        $tourismTax->has_child_age_range = (int) Tools::getValue('has_child_age_range', 0);
+        $validFromRaw = trim(Tools::getValue('valid_from', ''));
+        $validToRaw = trim(Tools::getValue('valid_to', ''));
+        $tourismTax->valid_from = ($validFromRaw && $validFromRaw !== '0000-00-00') ? $validFromRaw : null;
+        $tourismTax->valid_to = ($validToRaw && $validToRaw !== '0000-00-00') ? $validToRaw : null;
+
+        $submittedDays = Tools::getValue('valid_days', array());
+        if (!is_array($submittedDays)) {
+            $submittedDays = array();
+        }
+        $submittedDays = array_values(array_intersect(TourismTax::DAY_KEYS, $submittedDays));
+        if (empty($submittedDays) || count($submittedDays) === 7) {
+            $tourismTax->special_days = null;
+        } else {
+            $tourismTax->special_days = json_encode($submittedDays);
+        }
+
+        if ($tourismTaxExists) {
+            $tourismTax->update();
+        } else {
+            $tourismTax->add();
+        }
+
+        TourismTaxTier::saveAll(
+            $idTax,
+            Tools::getValue('tier_min', array()),
+            Tools::getValue('tier_max', array()),
+            Tools::getValue('tier_value', array())
+        );
+        TourismTaxChildRange::saveAll(
+            $idTax,
+            Tools::getValue('child_min', array()),
+            Tools::getValue('child_max', array()),
+            Tools::getValue('child_value', array())
+        );
+    }
+
+    /**
+     * Remove this tax from all tourism tax rules groups when it is demoted from tourism to regular.
+     * Flashes a warning listing how many rule rows were deleted.
+     *
+     * @param int $idTax
+     */
+    protected function cleanTaxFromTourismTaxRulesGroups($idTax)
+    {
+        $count = TourismTax::cleanFromTourismTaxRulesGroups((int) $idTax);
+        if ($count) {
+            $this->warnings[] = sprintf(
+                $this->l('This tax was removed from %d tourism tax rules group(s) because it is no longer marked as a tourism tax.'),
+                $count
+            );
+        }
+    }
+
+    /**
+     * Remove this tax from all standard (non-tourism) tax rules groups when it is promoted to a
+     * tourism tax. Flashes a warning listing how many rule rows were deleted.
+     *
+     * @param int $idTax
+     */
+    protected function cleanTaxFromVatTaxRulesGroups($idTax)
+    {
+        $count = TourismTax::cleanFromVatTaxRulesGroups((int) $idTax);
+        if ($count) {
+            $this->warnings[] = sprintf(
+                $this->l('This tax was removed from %d standard tax rules group(s) because it is now marked as a tourism tax.'),
+                $count
+            );
         }
     }
 

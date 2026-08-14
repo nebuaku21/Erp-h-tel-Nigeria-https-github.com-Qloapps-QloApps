@@ -1205,6 +1205,79 @@ CREATE TABLE `PREFIX_order_detail_tax` (
    KEY `id_tax` (`id_tax`)
 ) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
 
+CREATE TABLE `PREFIX_tourism_tax` (
+  `id_tax` int(11) unsigned NOT NULL,
+  `tax_calc_type` tinyint(1) NOT NULL DEFAULT '0',
+  `is_per_night` tinyint(1) NOT NULL DEFAULT '1',
+  `is_per_person` tinyint(1) NOT NULL DEFAULT '0',
+  `tax_value` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  `is_tiered` tinyint(1) NOT NULL DEFAULT '0',
+  `has_child_rate` tinyint(1) NOT NULL DEFAULT '0',
+  `has_child_age_range` tinyint(1) NOT NULL DEFAULT '0',
+  `child_tax_value` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  `valid_from` date DEFAULT NULL,
+  `valid_to` date DEFAULT NULL,
+  `special_days` text,
+  PRIMARY KEY (`id_tax`)
+) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
+
+CREATE TABLE `PREFIX_tourism_tax_tier` (
+  `id_tier` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `id_tax` int(11) unsigned NOT NULL,
+  `min_amount` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  `max_amount` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  `tax_value` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  PRIMARY KEY (`id_tier`),
+  KEY `id_tax` (`id_tax`)
+) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
+
+CREATE TABLE `PREFIX_tourism_tax_child_range` (
+  `id_child_range` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `id_tax` int(11) unsigned NOT NULL,
+  `min_age` tinyint(3) unsigned NOT NULL DEFAULT '0',
+  `max_age` tinyint(3) unsigned NOT NULL DEFAULT '17',
+  `tax_value` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  PRIMARY KEY (`id_child_range`),
+  KEY `id_tax` (`id_tax`)
+) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
+
+CREATE TABLE `PREFIX_order_tourism_tax` (
+  `id_order_tourism_tax` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `id_order` int(11) unsigned NOT NULL,
+  `id_order_detail` int(11) unsigned NOT NULL,
+  `id_htl_booking` int(11) unsigned NOT NULL,
+  `id_service_product_order_detail` int(11) unsigned NOT NULL DEFAULT '0',
+  `id_hotel` int(11) unsigned NOT NULL,
+  `id_tax` int(11) unsigned NOT NULL,
+  `id_currency` int(11) unsigned NOT NULL,
+  `num_nights` smallint(5) unsigned NOT NULL DEFAULT '1',
+  `num_adults` tinyint(3) unsigned NOT NULL DEFAULT '1',
+  `total_amount` decimal(20,6) NOT NULL DEFAULT '0.000000',
+  `is_refunded` tinyint(1) NOT NULL DEFAULT '0',
+  `date_add` datetime NOT NULL,
+  `date_upd` datetime NOT NULL,
+  PRIMARY KEY (`id_order_tourism_tax`),
+  KEY `id_order` (`id_order`),
+  KEY `id_order_detail` (`id_order_detail`),
+  KEY `id_hotel` (`id_hotel`),
+  KEY `id_htl_booking` (`id_htl_booking`),
+  KEY `id_service_product_order_detail` (`id_service_product_order_detail`)
+) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
+
+CREATE TABLE `PREFIX_order_tourism_tax_exemption` (
+  `id_exemption` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `id_htl_booking` int(11) unsigned NOT NULL DEFAULT '0',
+  `id_service_product_order_detail` int(11) unsigned NOT NULL DEFAULT '0',
+  `id_order` int(11) unsigned NOT NULL,
+  `id_employee` int(11) unsigned NOT NULL,
+  `note` text,
+  `date_add` datetime NOT NULL,
+  PRIMARY KEY (`id_exemption`),
+  KEY `id_htl_booking` (`id_htl_booking`),
+  KEY `id_service_product_order_detail` (`id_service_product_order_detail`),
+  KEY `id_order` (`id_order`)
+) ENGINE=ENGINE_TYPE DEFAULT CHARSET=utf8 COLLATION;
+
 CREATE TABLE `PREFIX_order_invoice` (
   `id_order_invoice` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
   `id_order` int(11) NOT NULL,
@@ -1277,6 +1350,7 @@ CREATE TABLE `PREFIX_order_detail` (
   `tax_rate` DECIMAL(10,3) NOT NULL DEFAULT '0.000',
   `ecotax` decimal(21,6) NOT NULL DEFAULT '0.00',
   `ecotax_tax_rate` DECIMAL(5,3) NOT NULL DEFAULT '0.000',
+  `tourism_tax_amount` DECIMAL(21,6) NOT NULL DEFAULT '0.000000',
   `discount_quantity_applied` TINYINT(1) NOT NULL DEFAULT '0',
   `download_hash` varchar(255) DEFAULT NULL,
   `download_nb` int(10) unsigned DEFAULT '0',
@@ -1527,6 +1601,7 @@ CREATE TABLE `PREFIX_product` (
   `id_category_default` int(10) unsigned DEFAULT NULL,
   `id_shop_default` int(10) unsigned NOT NULL DEFAULT 1,
   `id_tax_rules_group` INT(11) UNSIGNED NOT NULL,
+  `id_tourism_tax_rules_group` INT(11) UNSIGNED NOT NULL DEFAULT '0',
   `on_sale` tinyint(1) unsigned NOT NULL DEFAULT '0',
   `online_only` tinyint(1) unsigned NOT NULL DEFAULT '0',
   `ean13` varchar(13) DEFAULT NULL,
@@ -1590,6 +1665,7 @@ CREATE TABLE IF NOT EXISTS `PREFIX_product_shop` (
   `id_shop` int(10) unsigned NOT NULL,
   `id_category_default` int(10) unsigned DEFAULT NULL,
   `id_tax_rules_group` INT(11) UNSIGNED NOT NULL,
+  `id_tourism_tax_rules_group` INT(11) UNSIGNED NOT NULL DEFAULT '0',
   `on_sale` tinyint(1) unsigned NOT NULL DEFAULT '0',
   `online_only` tinyint(1) unsigned NOT NULL DEFAULT '0',
   `ecotax` decimal(17,6) NOT NULL DEFAULT '0.000000',
@@ -1988,6 +2064,7 @@ CREATE TABLE `PREFIX_tag_count` (
 CREATE TABLE `PREFIX_tax` (
   `id_tax` int(10) unsigned NOT NULL auto_increment,
   `rate` DECIMAL(10, 3) NOT NULL,
+  `is_tourism_tax` TINYINT(1) NOT NULL DEFAULT '0',
   `active` tinyint(1) unsigned NOT NULL DEFAULT '1',
   `deleted` tinyint(1) unsigned NOT NULL DEFAULT '0',
   PRIMARY KEY (`id_tax`)
@@ -2113,6 +2190,7 @@ CREATE TABLE `PREFIX_tax_rules_group` (
 `id_tax_rules_group` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
 `name` VARCHAR( 50 ) NOT NULL,
 `active` INT NOT NULL,
+`is_tourism_tax_rule` TINYINT(1) NOT NULL DEFAULT '0',
 `deleted` TINYINT(1) UNSIGNED NOT NULL,
 `date_add` DATETIME NOT NULL,
 `date_upd` DATETIME NOT NULL
